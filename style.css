@@ -110,3 +110,20 @@ progress { width: 100%; flex: 1; min-width: 0; height: .65rem; accent-color: var
 .gate-episode:not(:first-of-type) { margin-top: 14px; }
 @media (min-width: 650px) { .cast, .lane-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 900px) { .lane-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.decision { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.decision h5 { margin: 0 0 6px; font-size: .95rem; }
+.decision dl { display: grid; gap: 6px 14px; margin: 0; font-size: .85rem; }
+.decision dt { color: var(--muted); }
+.decision dd { margin: 0; overflow-wrap: anywhere; }
+@media (min-width: 650px) { .decision dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.season-ladder { margin-top: 16px; }
+.season-ladder h4 { margin: 0 0 6px; }
+.ladder-episodes { list-style: none; margin: 10px 0 0; padding: 0; }
+.ladder-episodes li { padding: 10px 0; border-top: 1px solid var(--line); }
+.ladder-episodes .row-heading { align-items: baseline; }
+.ladder-episodes dl { display: grid; gap: 4px 16px; margin: 4px 0 0; font-size: .85rem; }
+.ladder-episodes dt { color: var(--muted); }
+.ladder-episodes dd { margin: 0; overflow-wrap: anywhere; }
+@media (min-width: 650px) { .ladder-episodes dl { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
