@@ -62,6 +62,8 @@ const statusStyle = {
   'idea': ['◇', 'Idea', 'idle'],
   'in production': ['◒', 'In production', 'active'],
   'scheduled': ['○', 'Scheduled', 'idle'],
+  'planned': ['○', 'Planned', 'idle'],
+  'published': ['✓', 'Published', 'done'],
 };
 
 function element(tag, value, className) {
@@ -142,13 +144,34 @@ function previewCard(item) {
 
 const laneLabels = { script: 'Script', audio: 'Audio', characters: 'Characters', stills: 'Stills', motion: 'Motion', qa: 'Quality check' };
 
+function decisionBlock(decision) {
+  const section = element('div', undefined, 'decision');
+  const list = element('dl');
+  for (const [label, value] of [
+    ['Choice', decision?.choice],
+    ['Options', decision?.options?.join(' / ')],
+    ['Vote result', decision?.voteResult],
+    ['Effect on the next episode', decision?.effectOnNext],
+  ]) {
+    const row = element('div');
+    row.append(element('dt', label), element('dd', value ?? 'Not decided yet'));
+    list.append(row);
+  }
+  section.append(element('h5', 'Decision'), list);
+  return section;
+}
+
 function videoCard(video) {
   const article = element('article', undefined, 'video-card');
+  article.id = 'video-' + video.id;
   const heading = element('div', undefined, 'row-heading');
   heading.append(element('h4', video.title), chip(video.state));
   article.append(heading);
   if (video.targetDate) article.append(element('p', 'Target: ' + displayDate(video.targetDate), 'muted'));
-  if (video.state === 'scheduled') return article;
+  if (video.state === 'scheduled') {
+    article.append(decisionBlock(video.decision));
+    return article;
+  }
 
   const lanes = Object.entries(laneLabels).map(([id, label]) => [label, video.lanes[id]]);
   const done = lanes.filter(([, lane]) => lane.state === 'done').length;
@@ -170,8 +193,37 @@ function videoCard(video) {
       element('p', 'Changed: ' + (lane.updated ? displayDate(lane.updated) : 'Not recorded yet'), 'muted lane-meta'));
     list.append(item);
   }
-  article.append(list);
+  article.append(list, decisionBlock(video.decision));
   return article;
+}
+
+function seasonLadder(ladder) {
+  const section = element('section', undefined, 'season-ladder');
+  section.append(element('h4', 'Season ladder'));
+  if (ladder.note) section.append(element('p', ladder.note));
+  if (ladder.episodes.length < 20) section.append(element('p', 'Ladder target: 20 or more'));
+  const list = element('ol', undefined, 'ladder-episodes');
+  for (const episode of ladder.episodes) {
+    const item = element('li');
+    const header = element('div', undefined, 'row-heading');
+    const title = 'Episode ' + episode.number + ' · ' + episode.topic;
+    const name = element(episode.videoId ? 'a' : 'strong', title);
+    if (episode.videoId) name.href = '#video-' + episode.videoId;
+    header.append(name, chip(episode.status));
+    const facts = element('dl');
+    for (const [label, value] of [
+      ['Decision', episode.decision?.join(' / ')],
+      ['Vote result', episode.voteResult],
+    ]) {
+      const row = element('div');
+      row.append(element('dt', label), element('dd', value ?? 'Not decided yet'));
+      facts.append(row);
+    }
+    item.append(header, facts);
+    list.append(item);
+  }
+  section.append(list);
+  return section;
 }
 
 function creativeView(data) {
@@ -205,6 +257,9 @@ function creativeView(data) {
       const group = videos.filter(video => video.state === state);
       if (group.length) section.append(...group.map(videoCard));
       else section.append(element('p', state === 'scheduled' ? 'No future videos scheduled.' : 'No videos in production.', 'muted'));
+    }
+    for (const ladder of (data.ladders ?? []).filter(ladder => ladder.typeId === type.id)) {
+      section.append(seasonLadder(ladder));
     }
     catalogue.append(section);
   }
