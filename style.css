@@ -127,3 +127,15 @@ progress { width: 100%; flex: 1; min-width: 0; height: .65rem; accent-color: var
 .ladder-episodes dt { color: var(--muted); }
 .ladder-episodes dd { margin: 0; overflow-wrap: anywhere; }
 @media (min-width: 650px) { .ladder-episodes dl { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+
+.episode-progress { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.episode-progress h5 { margin: 10px 0 6px; font-size: .95rem; }
+.episode-progress h5:first-child { margin-top: 0; }
+.episode-steps, .episode-waiting { list-style: none; padding: 0; margin: 0; }
+.episode-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.episode-steps li, .episode-waiting li { padding: 8px; border-radius: 8px; background: var(--background); font-size: .86rem; overflow-wrap: anywhere; }
+.episode-steps strong, .episode-waiting strong { display: block; margin-bottom: 4px; }
+.episode-waiting { display: grid; gap: 6px; margin-top: 8px; }
+.episode-budget { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 6px; }
+.episode-progress progress { width: 100%; }
+@media (min-width: 700px) { .episode-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
