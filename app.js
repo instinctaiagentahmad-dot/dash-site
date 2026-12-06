@@ -56,7 +56,12 @@ const statusStyle = {
   'pass': ['✓', 'Pass', 'done'],
   'fail': ['×', 'Fail', 'fail'],
   'not run': ['○', 'Not run', 'idle'],
-  'unknown': ['?', 'Unknown', 'idle'],
+  'blocked': ['×', 'Blocked', 'fail'],
+  'locked': ['✓', 'Locked', 'done'],
+  'in progress': ['◒', 'In progress', 'active'],
+  'idea': ['◇', 'Idea', 'idle'],
+  'in production': ['◒', 'In production', 'active'],
+  'scheduled': ['○', 'Scheduled', 'idle'],
 };
 
 function element(tag, value, className) {
@@ -67,7 +72,7 @@ function element(tag, value, className) {
 }
 
 function chip(status) {
-  const [shape, label, style] = Object.hasOwn(statusStyle, status) ? statusStyle[status] : statusStyle.unknown;
+  const [shape, label, style] = Object.hasOwn(statusStyle, status) ? statusStyle[status] : statusStyle['not started'];
   const node = element('span', undefined, 'chip ' + style);
   const icon = element('span', shape);
   icon.setAttribute('aria-hidden', 'true');
@@ -92,10 +97,10 @@ function addList(section, entries, empty, makeRow) {
 }
 
 function displayDate(value) {
-  if (!value || value === 'unknown') return 'Unknown';
+  if (!value) return 'Not decided yet';
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
   const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return 'Unknown';
+  if (!Number.isFinite(date.getTime())) return 'Not decided yet';
   return dateOnly
     ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(date)
     : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
@@ -118,29 +123,100 @@ function linkRow(item) {
   return row;
 }
 
-async function previewCard(item) {
+function thumbnail(item, alt) {
   if (!['image/jpeg', 'image/webp'].includes(item.mime) || typeof item.data !== 'string'
       || item.data.length > 350_000 || !base64.test(item.data)) return;
   const image = element('img');
-  image.alt = item.caption;
+  image.alt = alt;
   image.src = 'data:' + item.mime + ';base64,' + item.data;
-  try { await image.decode(); } catch { return; }
-  if (image.naturalWidth > 480) return;
+  return image;
+}
+
+function previewCard(item) {
+  const image = thumbnail(item, item.caption);
+  if (!image) return;
   const figure = element('figure');
   figure.append(image, element('figcaption', item.caption), element('p', displayDate(item.date), 'muted'));
   return figure;
 }
 
-async function render(status, dashboard) {
-  const hero = element('header', undefined, 'hero');
-  const title = element('div');
-  title.append(element('p', 'Current episode', 'eyebrow'), element('h1', status.episode.title),
-    element('p', status.episode.note));
-  const lock = element('button', 'Lock dashboard', 'secondary');
-  lock.type = 'button';
-  lock.addEventListener('click', () => location.reload());
-  hero.append(title, lock);
+const laneLabels = { script: 'Script', audio: 'Audio', characters: 'Characters', stills: 'Stills', motion: 'Motion', qa: 'Quality check' };
 
+function videoCard(video) {
+  const article = element('article', undefined, 'video-card');
+  const heading = element('div', undefined, 'row-heading');
+  heading.append(element('h4', video.title), chip(video.state));
+  article.append(heading);
+  if (video.targetDate) article.append(element('p', 'Target: ' + displayDate(video.targetDate), 'muted'));
+  if (video.state === 'scheduled') return article;
+
+  const lanes = Object.entries(laneLabels).map(([id, label]) => [label, video.lanes[id]]);
+  const done = lanes.filter(([, lane]) => lane.state === 'done').length;
+  const progress = element('progress');
+  progress.max = lanes.length;
+  progress.value = done;
+  progress.setAttribute('aria-label', video.title + ' progress');
+  const summary = element('div', undefined, 'progress-summary');
+  summary.append(progress, element('span', done + ' of ' + lanes.length + ' complete'));
+  article.append(summary);
+
+  const list = element('ul', undefined, 'lane-grid');
+  for (const [label, lane] of lanes) {
+    const item = element('li');
+    const header = element('div', undefined, 'row-heading');
+    header.append(element('strong', label), chip(lane.state));
+    item.append(header, element('p', lane.next),
+      element('p', 'Owner: ' + (lane.owner ?? 'Not decided yet'), 'muted lane-meta'),
+      element('p', 'Changed: ' + (lane.updated ? displayDate(lane.updated) : 'Not recorded yet'), 'muted lane-meta'));
+    list.append(item);
+  }
+  article.append(list);
+  return article;
+}
+
+function creativeView(data) {
+  const view = element('div', undefined, 'stack');
+  const characters = panel('Characters');
+  const cast = element('div', undefined, 'cast');
+  for (const character of data.characters) {
+    const card = element('article', undefined, 'character-card');
+    const image = character.portrait && thumbnail(character.portrait, character.name);
+    const portrait = element('div', undefined, 'portrait');
+    if (image) portrait.append(image);
+    else {
+      portrait.textContent = character.name.trim().charAt(0).toUpperCase();
+      portrait.setAttribute('aria-hidden', 'true');
+    }
+    const detail = element('div');
+    detail.append(element('h3', character.name), element('p', character.description), chip(character.state));
+    card.append(portrait, detail);
+    cast.append(card);
+  }
+  characters.append(cast);
+  if (!data.characters.length) characters.append(element('p', 'No characters listed yet.'));
+  view.append(characters);
+
+  const catalogue = panel('Channels and video types');
+  for (const type of data.types) {
+    const section = element('section', undefined, 'type');
+    section.append(element('p', type.channel, 'eyebrow'), element('h3', type.name));
+    const videos = data.videos.filter(video => video.typeId === type.id);
+    for (const state of ['in production', 'scheduled']) {
+      const group = videos.filter(video => video.state === state);
+      if (group.length) section.append(...group.map(videoCard));
+      else section.append(element('p', state === 'scheduled' ? 'No future videos scheduled.' : 'No videos in production.', 'muted'));
+    }
+    catalogue.append(section);
+  }
+  if (!data.types.length) catalogue.append(element('p', 'No video types listed yet.'));
+  view.append(catalogue);
+  return view;
+}
+
+function teamView(data) {
+  const status = data.team;
+  const episode = data.videos.find(video => video.id === status.episode.videoId);
+  const view = element('div', undefined, 'stack');
   const pipeline = panel('How the video gets made', 'pipeline');
   const steps = element('ol', undefined, 'steps');
   for (const [index, step] of status.pipeline.entries()) {
@@ -151,25 +227,31 @@ async function render(status, dashboard) {
       element('h3', step.label), element('p', step.description), chip(step.status));
     steps.append(card);
   }
-  pipeline.append(steps);
+  pipeline.append(element('p', episode.title + ' · ' + status.episode.note, 'pipeline-note'), steps);
 
   const gates = panel('Episode checks');
-  addList(gates, status.gates, 'No checks listed yet.', item => {
-    const row = element('li');
-    const heading = element('div', undefined, 'row-heading');
-    heading.append(element('strong', item.label), chip(item.status));
-    row.append(heading, element('p', item.detail, 'muted'));
-    if (item.metrics?.length) {
-      const metrics = element('dl', undefined, 'metrics');
-      for (const metric of item.metrics) {
-        const pair = element('div');
-        pair.append(element('dt', metric.label), element('dd', metric.value));
-        metrics.append(pair);
+  if (!status.gates.length) gates.append(element('p', 'No checks listed yet.'));
+  for (const group of status.gates) {
+    const heading = data.videos.find(video => video.id === group.videoId)?.title;
+    gates.append(element('h3', heading, 'gate-episode'));
+    addList(gates, group.checks, 'No checks listed yet.', item => {
+      const row = element('li');
+      const heading = element('div', undefined, 'row-heading');
+      heading.append(element('strong', item.label), chip(item.status));
+      row.append(heading, element('p', item.detail, 'muted'));
+      if (item.metrics?.length) {
+        const metrics = element('dl', undefined, 'metrics');
+        for (const metric of item.metrics) {
+          const pair = element('div');
+          pair.append(element('dt', metric.label), element('dd', metric.value));
+          metrics.append(pair);
+        }
+        row.append(metrics);
       }
-      row.append(metrics);
-    }
-    return row;
-  });
+      return row;
+    });
+  }
+
 
   const agents = panel('Who’s doing what');
   addList(agents, status.agents, 'No updates yet.', item => {
@@ -193,7 +275,11 @@ async function render(status, dashboard) {
 
   const previews = panel('Latest previews');
   const gallery = element('div', undefined, 'gallery');
-  const thumbnails = await Promise.all(status.previews.map(previewCard));
+  const assets = data.videos.flatMap(video => video.previews.map(item => ({
+    ...item, caption: video.title + ' · ' + item.caption,
+  })));
+  assets.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  const thumbnails = assets.map(previewCard);
   gallery.append(...thumbnails.filter(Boolean));
   previews.append(gallery);
   if (!gallery.childElementCount) previews.append(element('p', 'No previews yet.', 'muted'));
@@ -204,9 +290,41 @@ async function render(status, dashboard) {
   left.append(gates, previews);
   right.append(agents, problems);
   columns.append(left, right);
-  dashboard.replaceChildren(hero, pipeline, columns);
+  view.append(pipeline, columns);
+  return view;
+}
+
+function render(data, dashboard) {
+  const hero = element('header', undefined, 'hero');
+  const title = element('h1', 'Creative desk');
+  const lock = element('button', 'Lock dashboard', 'secondary');
+  lock.type = 'button';
+  lock.addEventListener('click', () => location.reload());
+  hero.append(title, lock);
+
+  const nav = element('nav', undefined, 'view-switch');
+  nav.setAttribute('aria-label', 'Dashboard views');
+  const homeButton = element('button', 'Creative view', 'view-button');
+  const teamButton = element('button', 'Team and checks', 'view-button');
+  const home = creativeView(data);
+  const team = teamView(data);
+  home.id = 'creative-view';
+  team.id = 'team-view';
+  homeButton.setAttribute('aria-controls', home.id);
+  teamButton.setAttribute('aria-controls', team.id);
+  function select(showTeam) {
+    home.hidden = showTeam;
+    team.hidden = !showTeam;
+    homeButton.setAttribute('aria-pressed', String(!showTeam));
+    teamButton.setAttribute('aria-pressed', String(showTeam));
+  }
+  homeButton.addEventListener('click', () => select(false));
+  teamButton.addEventListener('click', () => select(true));
+  nav.append(homeButton, teamButton);
+  select(false);
+  dashboard.replaceChildren(hero, nav, home, team);
   dashboard.hidden = false;
-  lock.focus();
+  homeButton.focus();
 }
 
 if (typeof document !== 'undefined') {
@@ -227,7 +345,7 @@ if (typeof document !== 'undefined') {
       checkEnvelope(envelope);
       const status = await decryptStatus(envelope, passphrase);
       passphrase = '';
-      await render(status, document.querySelector('#dashboard'));
+      render(status, document.querySelector('#dashboard'));
       document.querySelector('#lock').hidden = true;
     } catch (error) {
       message.textContent = error.name === 'OperationError'
