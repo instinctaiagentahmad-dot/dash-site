@@ -47,6 +47,15 @@ export async function decryptStatus(envelope, passphrase) {
   return JSON.parse(new TextDecoder().decode(plaintext));
 }
 
+export const episodeSteps = {
+  idea: 'Idea', script: 'Script (Gate A)', voice: 'Voice', storyboard: 'Storyboard and stills (Gate 1)',
+  hook: 'Hook (Gate B)', build: 'Build', final: 'Final (Gate C)', publish: 'Publish',
+};
+export const readinessLabels = { tools: 'Tools', keys: 'Keys', credits: 'Credits', folders: 'Folders' };
+export const episodeStates = ['locked', 'waiting for you', 'not started'];
+export const readinessStates = ['ok', 'needs a look', 'not checked'];
+export const budgetLabels = { cap: 'Cap', spent: 'Spent', nextEstimate: 'Next paid step estimate' };
+
 const statusStyle = {
   'not started': ['○', 'Not started', 'idle'],
   'working': ['◒', 'Working', 'active'],
@@ -63,6 +72,10 @@ const statusStyle = {
   'in production': ['◒', 'In production', 'active'],
   'scheduled': ['○', 'Scheduled', 'idle'],
   'planned': ['○', 'Planned', 'idle'],
+  'waiting for you': ['‖', 'Waiting for you', 'waiting'],
+  'ok': ['✓', 'OK', 'done'],
+  'needs a look': ['‖', 'Needs a look', 'waiting'],
+  'not checked': ['○', 'Not checked', 'idle'],
   'published': ['✓', 'Published', 'done'],
 };
 
@@ -161,6 +174,46 @@ function decisionBlock(decision) {
   return section;
 }
 
+function episodeProgress(details) {
+  const section = element('section', undefined, 'episode-progress');
+  const strip = element('ol', undefined, 'episode-steps');
+  const waiting = element('ul', undefined, 'episode-waiting');
+  for (const [id, label] of Object.entries(episodeSteps)) {
+    const step = details?.steps?.[id];
+    const row = element('li');
+    row.append(element('strong', label), chip(step?.state ?? 'not started'));
+    strip.append(row);
+    if (step?.state === 'waiting for you') {
+      const item = element('li');
+      item.append(element('strong', 'Waiting for you · ' + label), element('p', step.review));
+      waiting.append(item);
+    }
+  }
+  section.append(element('h5', 'Episode steps'), strip);
+  if (waiting.childElementCount) section.append(waiting);
+
+  const money = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
+  const budget = element('dl', undefined, 'metrics episode-budget');
+  for (const [id, label] of Object.entries(budgetLabels)) {
+    const value = details?.budget?.[id];
+    const item = element('div');
+    item.append(element('dt', label), element('dd', value == null ? 'Not set' : money.format(value)));
+    budget.append(item);
+  }
+  section.append(element('h5', 'Budget'), budget);
+  const { cap, spent } = details?.budget ?? {};
+  if (cap > 0 && spent != null) {
+    const meter = element('progress');
+    meter.max = cap;
+    meter.value = Math.min(spent, cap);
+    meter.setAttribute('aria-label', 'Budget used');
+    section.append(meter);
+  }
+  section.append(element('h5', 'Next thing needed'),
+    element('p', details?.nextThing ?? 'Not set'));
+  return section;
+}
+
 function videoCard(video) {
   const article = element('article', undefined, 'video-card');
   article.id = 'video-' + video.id;
@@ -172,6 +225,8 @@ function videoCard(video) {
     article.append(decisionBlock(video.decision));
     return article;
   }
+
+  article.append(episodeProgress(video.production));
 
   const lanes = Object.entries(laneLabels).map(([id, label]) => [label, video.lanes[id]]);
   const done = lanes.filter(([, lane]) => lane.state === 'done').length;
@@ -308,6 +363,13 @@ function teamView(data) {
   }
 
 
+  const readiness = panel('Ready to work?');
+  addList(readiness, Object.entries(readinessLabels), '', ([id, label]) => {
+    const row = element('li', undefined, 'row-heading');
+    row.append(element('strong', label), chip(status.readiness?.[id] ?? 'not checked'));
+    return row;
+  });
+
   const agents = panel('Who’s doing what');
   addList(agents, status.agents, 'No updates yet.', item => {
     const row = element('li');
@@ -343,7 +405,7 @@ function teamView(data) {
   const left = element('div', undefined, 'stack');
   const right = element('div', undefined, 'stack');
   left.append(gates, previews);
-  right.append(agents, problems);
+  right.append(readiness, agents, problems);
   columns.append(left, right);
   view.append(pipeline, columns);
   return view;
